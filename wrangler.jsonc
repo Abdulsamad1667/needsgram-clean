@@ -1,0 +1,12 @@
+{
+  "name": "needsgram-api",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "needsgram-db",
+      "database_id": "8d8cd004-5bb4-4abf-9235-b01654ee09a9"
+    }
+  ]
+}
