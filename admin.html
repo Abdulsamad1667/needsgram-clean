@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Needsgram Admin</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#f59e0b; --danger:#ef4444; --ok:#22c55e; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+    h1, h2 { margin: 0 0 10px; font-size: 1.2rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input, textarea, select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: var(--text); }
+    button { margin-top: 12px; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #0f172a; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #334155; color: var(--text); margin-left: 8px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #334155; }
+    .msg { font-size: 0.9rem; margin-top: 8px; color: var(--ok); }
+    .err { color: var(--danger); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div id="loginCard" class="card">
+      <h1>Needsgram Admin Sign In</h1>
+      <label for="email">Admin Email</label>
+      <input id="email" type="email" value="imamabdulsamad71@gmail.com" autocomplete="username" />
+      <label for="password">Admin Password</label>
+      <input id="password" type="password" autocomplete="current-password" />
+      <button id="loginBtn" type="button">Sign In</button>
+      <div id="loginMsg" class="msg"></div>
+    </div>
+    <div id="dashCard" class="card hidden">
+      <div class="row" style="border:0;padding:0;margin-bottom:10px;">
+        <h1 style="margin:0;">Products &amp; Listings</h1>
+        <button id="logoutBtn" class="secondary" type="button" style="margin:0;">Sign Out</button>
+      </div>
+      <label for="title">Title</label>
+      <input id="title" type="text" placeholder="Product name" />
+      <label for="price">Price (NGN)</label>
+      <input id="price" type="number" placeholder="15000" />
+      <label for="category">Category</label>
+      <input id="category" type="text" placeholder="Electronics, Groceries..." />
+      <label for="imageUrl">Image URL</label>
+      <input id="imageUrl" type="url" placeholder="https://..." />
+      <label for="desc">Description</label>
+      <textarea id="desc" rows="2" placeholder="Short product details"></textarea>
+      <button id="saveBtn" type="button">Save Product</button>
+      <button id="refreshBtn" class="secondary" type="button">Refresh List</button>
+      <div id="dashMsg" class="msg"></div>
+      <div id="list" style="margin-top:14px;"></div>
+    </div>
+  </div>
+  <script>
+    const API_BASE = "https://needsgram-clean.imamabdulsamad71.workers.dev";
+    const TOKEN_KEY = "needsgram_admin_token";
+    let editingId = null;
+
+    const $ = (id) => document.getElementById(id);
+    const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
+    const setToken = (t) => t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+
+    function setMsg(el, text, isErr = false) {
+      el.textContent = text || "";
+      el.className = isErr ? "msg err" : "msg";
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+      const token = getToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function showDash(loggedIn) {
+      $("loginCard").classList.toggle("hidden", loggedIn);
+      $("dashCard").classList.toggle("hidden", !loggedIn);
+    }
+
+    function renderItems(items) {
+      const box = $("list");
+      if (!Array.isArray(items) || items.length === 0) {
+        box.innerHTML = "<div style='color:#94a3b8'>No products yet.</div>";
+        return;
+      }
+      box.innerHTML = items.map((p) => `
+        <div class="row">
+          <div>
+            <strong>${escapeHtml(p.title || p.name || "Untitled")}</strong>
+            <div style="color:#94a3b8;font-size:0.85rem;">₦${Number(p.price || 0).toLocaleString()} · ${escapeHtml(p.category || "")}</div>
+          </div>
+          <div>
+            <button type="button" class="secondary" onclick="startEdit('${p.id}')">Edit</button>
+            <button type="button" class="secondary" onclick="removeItem('${p.id}')">Delete</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    let cachedItems = [];
+    async function loadProducts() {
+      setMsg($("dashMsg"), "Loading...");
+      try {
+        const data = await api("/api/products");
+        cachedItems = Array.isArray(data) ? data : (data.products || data.items || []);
+        renderItems(cachedItems);
+        setMsg($("dashMsg"), "");
+      } catch (e) {
+        setMsg($("dashMsg"), e.message, true);
+      }
+    }
+
+    window.startEdit = (id) => {
+      const p = cachedItems.find((x) => String(x.id) === String(id));
+      if (!p) return;
+      editingId = p.id;
+      $("title").value = p.title || p.name || "";
+      $("price").value = p.price || "";
+      $("category").value = p.category || "";
+      $("imageUrl").value = p.image_url || p.imageUrl || "";
+      $("desc").value = p.description || "";
+      $("saveBtn").textContent = "Update Product";
+    };
+
+    window.removeItem = async (id) => {
+      if (!confirm("Delete this product?")) return;
+      try {
+        await api(`/api/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+        setMsg($("dashMsg"), "Deleted.");
+        await loadProducts();
+      } catch (e) {
+        setMsg($("dashMsg"), e.message, true);
+      }
+    };
+
+    $("loginBtn").onclick = async () => {
+      setMsg($("loginMsg"), "Signing in...");
+      try {
+        const res = await api("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email: $("email").value.trim(), password: $("password").value })
+        });
+        const token = res.token || res.accessToken || res.jwt || "";
+        if (!token) throw new Error("No token returned by server.");
+        setToken(token);
+        showDash(true);
+        await loadProducts();
+      } catch (e) {
+        setMsg($("loginMsg"), e.message, true);
+      }
+    };
+
+    $("logoutBtn").onclick = () => {
+      setToken("");
+      editingId = null;
+      showDash(false);
+    };
+
+    $("saveBtn").onclick = async () => {
+      const payload = {
+        title: $("title").value.trim(),
+        price: Number($("price").value || 0),
+        category: $("category").value.trim(),
+        image_url: $("imageUrl").value.trim(),
+        description: $("desc").value.trim()
+      };
+      if (!payload.title) return setMsg($("dashMsg"), "Title is required.", true);
+      try {
+        if (editingId) {
+          await api(`/api/products/${encodeURIComponent(editingId)}`, { method: "PUT", body: JSON.stringify(payload) });
+          setMsg($("dashMsg"), "Product updated.");
+        } else {
+          await api("/api/products", { method: "POST", body: JSON.stringify(payload) });
+          setMsg($("dashMsg"), "Product created.");
+        }
+        editingId = null;
+        $("saveBtn").textContent = "Save Product";
+        $("title").value = $("price").value = $("category").value = $("imageUrl").value = $("desc").value = "";
+        await loadProducts();
+      } catch (e) {
+        setMsg($("dashMsg"), e.message, true);
+      }
+    };
+
+    $("refreshBtn").onclick = loadProducts;
+
+    if (getToken()) {
+      showDash(true);
+      loadProducts();
+    }
+  </script>
+</body>
+</html>
